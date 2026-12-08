@@ -1,7 +1,7 @@
 # dxFeed vcpkg registry
 
-A [vcpkg](https://vcpkg.io) git registry with the C and C++ libraries of [dxFeed](https://dxfeed.com): the dxFeed
-Graal C/C++ API and what it needs.
+A [vcpkg](https://vcpkg.io) git registry with the packages of [dxFeed](https://dxfeed.com), such as the dxFeed Graal
+C/C++ API and its dependencies.
 
 > [!NOTE]
 > The registry is being set up: the ports below are added as they become ready. Until then, use the
