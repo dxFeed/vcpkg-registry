@@ -1,0 +1,4 @@
+ttldtor-bits is header-only and provides CMake targets:
+
+  find_package(bits CONFIG REQUIRED)
+  target_link_libraries(main PRIVATE bits::bits)
