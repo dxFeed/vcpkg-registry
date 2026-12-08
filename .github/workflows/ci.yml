@@ -26,10 +26,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-env:
-  # The vcpkg tool and its built-in ports for the checks; move it forward together with the ports.
-  VCPKG_COMMIT: 5cad5d02c2d9e42995c440b56e9a99a9e164fe05
-
 jobs:
   matrix:
     runs-on: ubuntu-24.04

@@ -19,10 +19,6 @@ on:
         description: Upstream version (X.Y.Z)
         type: string
         required: true
-      source_tag:
-        description: Upstream tag to take the archives from (default v<version>)
-        type: string
-        required: false
       dry_run:
         description: Show the change without a pull request
         type: boolean
@@ -36,9 +32,6 @@ permissions:
 concurrency:
   group: update-${{ inputs.port }}-${{ inputs.version }}
 
-env:
-  VCPKG_COMMIT: 5cad5d02c2d9e42995c440b56e9a99a9e164fe05
-
 jobs:
   update:
     runs-on: ubuntu-24.04
@@ -49,11 +42,8 @@ jobs:
         env:
           PORT: ${{ inputs.port }}
           VERSION: ${{ inputs.version }}
-          SOURCE_TAG: ${{ inputs.source_tag }}
         run: |
-          args=("$PORT" "$VERSION")
-          if [ -n "$SOURCE_TAG" ]; then args+=(--source-tag "$SOURCE_TAG"); fi
-          python3 scripts/update-port.py "${args[@]}"
+          python3 scripts/update-port.py "$PORT" "$VERSION"
           {
             echo '### Change'
             echo '```diff'

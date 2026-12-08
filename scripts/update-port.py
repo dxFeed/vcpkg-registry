@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: MPL-2.0
 """Update a port of this registry to an upstream version.
 
-    update-port.py <port> <version> [--source-tag TAG] [--vcpkg PATH] [--no-add-version]
+    update-port.py <port> <version> [--vcpkg PATH] [--no-add-version]
 
-Downloads the upstream archives of the version, writes their SHA-512 into the port, sets the version in vcpkg.json
-and records it in versions/ with `vcpkg x-add-version`. The same version with new hashes gets a new port-version.
-Nothing changes when the port already has the version and the hashes.
+Downloads the upstream archives of the tag v<version> (the tag the portfiles download), writes their SHA-512 into
+the port, sets the version in vcpkg.json and records it in versions/ with `vcpkg x-add-version`. The same version
+with new hashes gets a new port-version. Nothing changes when the port already has the version and the hashes.
 """
 
 import argparse
@@ -43,19 +43,23 @@ class PrebuiltReleasePort:
         self.asset_prefix = asset_prefix
         self.checksums_asset = checksums_asset
 
-    def compute_hashes(self, portfile_text, version, tag, download):
+    def compute_hashes(self, portfile_text, version, download):
         archives = [m.group("archive") for m in ARCHIVE_HASH.finditer(portfile_text)]
         if not archives:
             raise UpdateError("the portfile has no set(SHA512_<archive> ...) lines")
-        base = f"https://github.com/{self.repo}/releases/download/{tag}/"
+        base = f"https://github.com/{self.repo}/releases/download/v{version}/"
         expected_sha256 = {}
         if self.checksums_asset:
             expected_sha256 = parse_sha256sums(download(base + self.checksums_asset, want_bytes=True)[2].decode())
+            if not expected_sha256:
+                raise UpdateError(f"{self.checksums_asset} of the release has no checksums")
         hashes = {}
         for archive in archives:
             name = f"{self.asset_prefix}-{version}-{archive}.zip"
             sha512, sha256, _ = download(base + name)
-            if name in expected_sha256 and expected_sha256[name] != sha256:
+            if self.checksums_asset and name not in expected_sha256:
+                raise UpdateError(f"{name} is not in {self.checksums_asset} of the release")
+            if self.checksums_asset and expected_sha256[name] != sha256:
                 raise UpdateError(f"{name}: SHA-256 {sha256} differs from {self.checksums_asset} of the release")
             hashes[archive] = sha512
         return hashes
@@ -72,10 +76,10 @@ class GitHubSourcePort:
     def __init__(self, repo):
         self.repo = repo
 
-    def compute_hashes(self, portfile_text, version, tag, download):
+    def compute_hashes(self, portfile_text, version, download):
         if len(SOURCE_HASH.findall(portfile_text)) != 1:
             raise UpdateError("the portfile must have exactly one SHA512 line of vcpkg_from_github")
-        sha512, _, _ = download(f"https://github.com/{self.repo}/archive/{tag}.tar.gz")
+        sha512, _, _ = download(f"https://github.com/{self.repo}/archive/v{version}.tar.gz")
         return {"source": sha512}
 
     @staticmethod
@@ -95,7 +99,8 @@ def parse_sha256sums(text):
     for line in text.splitlines():
         parts = line.split()
         if len(parts) == 2:
-            sums[parts[1].lstrip("*")] = parts[0].lower()
+            name = parts[1].lstrip("*")
+            sums[name[2:] if name.startswith("./") else name] = parts[0].lower()
     return sums
 
 
@@ -161,7 +166,7 @@ def find_vcpkg(explicit):
     return found
 
 
-def update(port, version, tag=None, vcpkg=None, add_version=True, download_file=download, root=ROOT):
+def update(port, version, vcpkg=None, add_version=True, download_file=download, root=ROOT):
     """Returns True when the port changed."""
     if port not in PORTS:
         raise UpdateError(f"unknown port {port}; known: {', '.join(sorted(PORTS))}")
@@ -173,7 +178,7 @@ def update(port, version, tag=None, vcpkg=None, add_version=True, download_file=
     portfile_text = portfile_path.read_text(encoding="utf-8")
     manifest_text = manifest_path.read_text(encoding="utf-8")
 
-    hashes = kind.compute_hashes(portfile_text, version, tag or f"v{version}", download_file)
+    hashes = kind.compute_hashes(portfile_text, version, download_file)
     new_portfile = kind.apply_hashes(portfile_text, hashes)
     same_version = json.loads(manifest_text)["version"] == version
     if same_version and new_portfile == portfile_text:
@@ -188,8 +193,12 @@ def update(port, version, tag=None, vcpkg=None, add_version=True, download_file=
     print(f"{port} {version}: updated")
 
     if add_version:
-        subprocess.run([find_vcpkg(vcpkg), "x-add-version", port, f"--x-builtin-ports-root={root / 'ports'}",
-                        f"--x-builtin-registry-versions-dir={root / 'versions'}"], cwd=root, check=True)
+        command = [find_vcpkg(vcpkg), "x-add-version", port, f"--x-builtin-ports-root={root / 'ports'}",
+                   f"--x-builtin-registry-versions-dir={root / 'versions'}"]
+        try:
+            subprocess.run(command, cwd=root, check=True)
+        except (OSError, subprocess.CalledProcessError) as e:
+            raise UpdateError(f"vcpkg x-add-version failed ({e}); the port files are already updated") from e
     return True
 
 
@@ -197,12 +206,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("port", choices=sorted(PORTS))
     parser.add_argument("version", help="upstream version X.Y.Z")
-    parser.add_argument("--source-tag", help="upstream tag to take the archives from (default: v<version>)")
     parser.add_argument("--vcpkg", help="path to the vcpkg executable (default: $VCPKG_ROOT/vcpkg or PATH)")
     parser.add_argument("--no-add-version", action="store_true", help="do not run vcpkg x-add-version")
     args = parser.parse_args(argv)
     try:
-        update(args.port, args.version, args.source_tag, args.vcpkg, not args.no_add_version)
+        update(args.port, args.version, args.vcpkg, not args.no_add_version)
     except UpdateError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

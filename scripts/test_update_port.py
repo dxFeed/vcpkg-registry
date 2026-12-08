@@ -3,11 +3,15 @@
 # SPDX-License-Identifier: MPL-2.0
 """Offline tests of update-port.py: python3 -m unittest discover -s scripts"""
 
+import hashlib
 import importlib.util
 import json
+import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _spec = importlib.util.spec_from_file_location("update_port", Path(__file__).with_name("update-port.py"))
 up = importlib.util.module_from_spec(_spec)
@@ -34,7 +38,6 @@ def fake_download(files):
     def download(url, want_bytes=False):
         for suffix, data in files.items():
             if url.endswith(suffix):
-                import hashlib
                 return hashlib.sha512(data).hexdigest(), hashlib.sha256(data).hexdigest(), data
         raise up.UpdateError(f"{url}: HTTP 404; is the version released?")
 
@@ -61,11 +64,15 @@ class UpdatePortTest(unittest.TestCase):
     def test_prebuilt_hashes_and_version(self):
         port_dir = make_port(self.root, "dxfeed-graal-native-sdk", SDK_PORTFILE, "3.19.0")
         files = {"graal-native-sdk-3.20.0-amd64-windows.zip": b"w", "graal-native-sdk-3.20.0-amd64-linux.zip": b"l"}
-        download = fake_download({**files, "SHA256SUMS": b""})
+        # Both forms of sha256sum output: "<hash>  <name>" and "<hash> *<name>", upper-case hex too.
+        sums = (f"{hashlib.sha256(b'w').hexdigest().upper()}  graal-native-sdk-3.20.0-amd64-windows.zip\n"
+                f"{hashlib.sha256(b'l').hexdigest()} *./graal-native-sdk-3.20.0-amd64-linux.zip\n").encode()
+        download = fake_download({**files, "SHA256SUMS": sums})
         self.assertTrue(up.update("dxfeed-graal-native-sdk", "3.20.0", add_version=False, download_file=download,
                                   root=self.root))
         text = (port_dir / "portfile.cmake").read_text(encoding="utf-8")
-        self.assertIn(f'set(SHA512_amd64-windows "{download("x/" + next(iter(files)))[0]}")', text)
+        self.assertIn(f'set(SHA512_amd64-windows "{hashlib.sha512(b"w").hexdigest()}")', text)
+        self.assertIn(f'set(SHA512_amd64-linux "{hashlib.sha512(b"l").hexdigest()}")', text)
         self.assertNotIn('"0"', text)
         self.assertEqual(json.loads((port_dir / "vcpkg.json").read_text())["version"], "3.20.0")
         # A second run changes nothing.
@@ -78,6 +85,38 @@ class UpdatePortTest(unittest.TestCase):
         download = fake_download({"amd64-windows.zip": b"w", "amd64-linux.zip": b"l", "SHA256SUMS": sums})
         with self.assertRaisesRegex(up.UpdateError, "SHA-256"):
             up.update("dxfeed-graal-native-sdk", "3.20.0", add_version=False, download_file=download, root=self.root)
+
+    def test_prebuilt_archive_missing_from_checksums(self):
+        make_port(self.root, "dxfeed-graal-native-sdk", SDK_PORTFILE, "3.19.0")
+        sums = f"{hashlib.sha256(b'w').hexdigest()}  graal-native-sdk-3.20.0-amd64-windows.zip\n".encode()
+        download = fake_download({"amd64-windows.zip": b"w", "amd64-linux.zip": b"l", "SHA256SUMS": sums})
+        with self.assertRaisesRegex(up.UpdateError, "amd64-linux.zip is not in SHA256SUMS"):
+            up.update("dxfeed-graal-native-sdk", "3.20.0", add_version=False, download_file=download, root=self.root)
+
+    def test_prebuilt_empty_checksums(self):
+        make_port(self.root, "dxfeed-graal-native-sdk", SDK_PORTFILE, "3.19.0")
+        download = fake_download({"amd64-windows.zip": b"w", "amd64-linux.zip": b"l", "SHA256SUMS": b""})
+        with self.assertRaisesRegex(up.UpdateError, "no checksums"):
+            up.update("dxfeed-graal-native-sdk", "3.20.0", add_version=False, download_file=download, root=self.root)
+
+    def test_add_version_failure_is_reported(self):
+        make_port(self.root, "ttldtor-bits", SOURCE_PORTFILE, "0.9.0")
+        download = fake_download({"/archive/v1.0.0.tar.gz": b"src"})
+        failure = subprocess.CalledProcessError(1, ["vcpkg", "x-add-version"])
+        with mock.patch.object(up.subprocess, "run", side_effect=failure) as run:
+            with self.assertRaisesRegex(up.UpdateError, "x-add-version failed"):
+                up.update("ttldtor-bits", "1.0.0", vcpkg="vcpkg", download_file=download, root=self.root)
+        self.assertEqual(run.call_args.args[0][:3], ["vcpkg", "x-add-version", "ttldtor-bits"])
+
+    def test_port_lists_agree(self):
+        """The ports of the script, of ports/ and of the update workflow are the same."""
+        repo = Path(__file__).resolve().parent.parent
+        on_disk = {p.name for p in (repo / "ports").iterdir() if p.is_dir()}
+        workflow = (repo / ".github" / "workflows" / "update.yml").read_text(encoding="utf-8")
+        options = re.search(r"options:\n((?:\s+- .+\n)+)", workflow).group(1)
+        in_workflow = {line.strip()[2:] for line in options.splitlines()}
+        self.assertEqual(set(up.PORTS), on_disk)
+        self.assertEqual(set(up.PORTS), in_workflow)
 
     def test_missing_version_fails_clearly(self):
         make_port(self.root, "dxfeed-graal-native-sdk", SDK_PORTFILE, "3.19.0")
