@@ -18,12 +18,14 @@ int main(void) {
     }
 
     int result = 1;
-    if (dxfg_system_set_property(thread, "dxfeed.vcpkg.consumer", "ok") == 0) {
-        const char *value = dxfg_system_get_property(thread, "dxfeed.vcpkg.consumer");
-        if (value != NULL && strcmp(value, "ok") == 0) {
+    const char *value = NULL;
+    if (dxfg_v4_system_set_property(thread, "dxfeed.vcpkg.consumer", "ok") == 0 &&
+        dxfg_v4_system_get_property(thread, "dxfeed.vcpkg.consumer", &value) == 0 && value != NULL) {
+        if (strcmp(value, "ok") == 0) {
             printf("SDK: system property round trip ok\n");
             result = 0;
         }
+        dxfg_v4_system_release_property(thread, value);
     }
     if (result != 0) {
         fprintf(stderr, "the system property round trip failed\n");

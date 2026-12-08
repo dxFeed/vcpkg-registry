@@ -99,7 +99,12 @@ jobs:
         shell: bash
         run: |
           ports=$(ls ports)
-          "$VCPKG_ROOT/vcpkg" install --overlay-ports=ports --triplet ${{ matrix.triplet }} $ports
+          "$VCPKG_ROOT/vcpkg" install --overlay-ports=ports --triplet ${{ matrix.triplet }} $ports 2>&1 | tee install.log
+          # vcpkg reports problems of its post-build checks as warnings only.
+          if grep -q 'post-build check problem' install.log; then
+            echo "::error::vcpkg post-build checks found problems in the ports, see the log above"
+            exit 1
+          fi
       - name: The static C runtime takes the SDK built with it
         if: matrix.triplet == 'x64-windows-static'
         shell: pwsh
