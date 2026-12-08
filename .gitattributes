@@ -1,0 +1,2 @@
+# The git-tree of a port in versions/ depends on the bytes of its files: keep LF everywhere.
+* text=auto eol=lf

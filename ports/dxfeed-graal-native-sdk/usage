@@ -1,0 +1,6 @@
+dxfeed-graal-native-sdk provides CMake targets:
+
+  find_package(dxfeed-graal-native-sdk CONFIG REQUIRED)
+  target_link_libraries(main PRIVATE DxFeedGraalNativeSdk)
+
+The SDK is a shared library on every triplet; the application needs it at run time.

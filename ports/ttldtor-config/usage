@@ -1,0 +1,4 @@
+ttldtor-config is header-only and provides CMake targets:
+
+  find_package(config CONFIG REQUIRED)
+  target_link_libraries(main PRIVATE config::config)

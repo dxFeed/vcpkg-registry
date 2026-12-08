@@ -1,0 +1,17 @@
+{
+  "name": "ttldtor-config",
+  "version": "1.0.3",
+  "description": "Header-only C++20 library that reads configuration from INI files and environment variables.",
+  "homepage": "https://github.com/ttldtor/config",
+  "license": "BSL-1.0",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ]
+}

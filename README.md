@@ -13,7 +13,7 @@ C/C++ API and its dependencies.
 |---|---|---|
 | `dxfeed-graal-native-sdk` | [dxFeed Graal Native SDK](https://github.com/dxFeed/dxfeed-graal-native-sdk): the prebuilt native library (the dxFeed Java API compiled by GraalVM Native Image) and its C headers, downloaded from the SDK's GitHub releases and checked by SHA-512 | MPL-2.0 |
 | `dxfeed-graal-cxx-api` | [dxFeed Graal C/C++ API](https://github.com/dxFeed/dxfeed-graal-cxx-api), built from source; the `c-api` feature adds the C API | MPL-2.0 |
-| `config`, `bits` | header-only libraries the C++ API uses: [ttldtor/config](https://github.com/ttldtor/config), [ttldtor/bits](https://github.com/ttldtor/bits) | BSL-1.0 |
+| `ttldtor-config`, `ttldtor-bits` | header-only libraries the C++ API uses: [ttldtor/config](https://github.com/ttldtor/config) (CMake target `config::config`), [ttldtor/bits](https://github.com/ttldtor/bits) (`bits::bits`) | BSL-1.0 |
 
 Platforms: Windows x64, Linux x64 and arm64, macOS x64 and arm64.
 
@@ -34,7 +34,7 @@ Platforms: Windows x64, Linux x64 and arm64, macOS x64 and arm64.
          "kind": "git",
          "repository": "https://github.com/dxFeed/vcpkg-registry",
          "baseline": "<a commit of dxFeed/vcpkg-registry>",
-         "packages": ["dxfeed-graal-native-sdk", "dxfeed-graal-cxx-api", "config", "bits"]
+         "packages": ["dxfeed-*", "ttldtor-*"]
        }
      ]
    }
@@ -56,14 +56,21 @@ Platforms: Windows x64, Linux x64 and arm64, macOS x64 and arm64.
 
    ```cmake
    find_package(dxFeedGraalCxxApi CONFIG REQUIRED)
-   target_link_libraries(app PRIVATE dxfcxx::dxfcxx)
+   target_link_libraries(app PRIVATE dxfcxx::dxfcxx)  # dxfcxx::static on a static triplet
    ```
 
-The triplet chooses the linkage: `x64-windows` gives the shared library, `x64-windows-static` the static one with the
-static MSVC runtime, `x64-linux` and the other Linux and macOS triplets the static one by default.
+The triplet chooses the linkage, and the target name follows it:
 
-The SDK library is large (55-70 MB per platform), so it comes as a separate port with its own version, as in the other
-dxFeed Graal APIs.
+| Triplet | Library | C++ target | C target (`c-api`) |
+|---|---|---|---|
+| `x64-windows` | shared | `dxfcxx::dxfcxx` | `dxfcxx::dxfc` |
+| `x64-windows-static` (static MSVC runtime), `x64-windows-static-md` | static | `dxfcxx::static` | `dxfcxx::dxfc_static` |
+| `x64-linux`, `arm64-linux`, `x64-osx`, `arm64-osx` | static | `dxfcxx::static` | `dxfcxx::dxfc_static` |
+
+The SDK (`dxfeed-graal-native-sdk`, CMake package of the same name, target `DxFeedGraalNativeSdk`) is a shared library
+on every triplet; on Windows the vcpkg toolchain copies the DLL next to the executable (Release and Debug), elsewhere
+the application finds it through its run path. It is
+large (55-70 MB per platform), so it comes as a separate port with its own version, as in the other dxFeed Graal APIs.
 
 ## Updating
 
@@ -72,8 +79,12 @@ The ports follow the releases of the SDK and of the C/C++ API. To pick up a new 
 
 ## Contributing
 
-Issues and pull requests are welcome. A port change also updates `versions/` (`vcpkg x-add-version --all` with
-`--x-builtin-ports-root=ports --x-builtin-registry-versions-dir=versions`).
+Issues and pull requests are welcome. A port change also updates `versions/`: run
+`vcpkg x-add-version <port> --x-builtin-ports-root=ports --x-builtin-registry-versions-dir=versions` for the changed
+port (not `--all`: a port may sit in `ports/` before its first version is published). `scripts/update-port.py <port>
+<version>` moves a port to an upstream version (downloads, hashes, `versions/`); the "Update a port" workflow runs it
+and opens the pull request. CI checks `versions/`, installs the ports with `--overlay-ports` and runs the programs in
+`test/consumer`.
 
 ## License
 

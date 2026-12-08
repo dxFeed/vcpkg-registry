@@ -1,0 +1,17 @@
+{
+  "name": "ttldtor-bits",
+  "version": "1.0.0",
+  "description": "Header-only C++20 library of bit operations: arithmetic shifts, flags and masks.",
+  "homepage": "https://github.com/ttldtor/bits",
+  "license": "BSL-1.0",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ]
+}
