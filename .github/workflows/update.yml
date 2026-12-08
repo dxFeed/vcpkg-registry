@@ -1,0 +1,80 @@
+# Copyright (c) 2026 Devexperts LLC.
+# SPDX-License-Identifier: MPL-2.0
+
+# Updates a port to an upstream version and opens a pull request with it. The pull request comes from GITHUB_TOKEN,
+# which does not start CI by itself, so the workflow starts CI on the branch of the pull request.
+name: Update a port
+
+on:
+  workflow_dispatch:
+    inputs:
+      port:
+        description: Port
+        type: choice
+        options:
+          - dxfeed-graal-native-sdk
+          - ttldtor-config
+          - ttldtor-bits
+      version:
+        description: Upstream version (X.Y.Z)
+        type: string
+        required: true
+      source_tag:
+        description: Upstream tag to take the archives from (default v<version>)
+        type: string
+        required: false
+      dry_run:
+        description: Show the change without a pull request
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: update-${{ inputs.port }}-${{ inputs.version }}
+
+env:
+  VCPKG_COMMIT: 5cad5d02c2d9e42995c440b56e9a99a9e164fe05
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-vcpkg
+      - name: Update the port
+        env:
+          PORT: ${{ inputs.port }}
+          VERSION: ${{ inputs.version }}
+          SOURCE_TAG: ${{ inputs.source_tag }}
+        run: |
+          args=("$PORT" "$VERSION")
+          if [ -n "$SOURCE_TAG" ]; then args+=(--source-tag "$SOURCE_TAG"); fi
+          python3 scripts/update-port.py "${args[@]}"
+          {
+            echo '### Change'
+            echo '```diff'
+            git diff
+            git status --short -- versions
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Pull request
+        id: pr
+        if: ${{ !inputs.dry_run }}
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: update/${{ inputs.port }}-${{ inputs.version }}
+          commit-message: "${{ inputs.port }}: ${{ inputs.version }}"
+          title: "${{ inputs.port }}: ${{ inputs.version }}"
+          body: Updates `${{ inputs.port }}` to ${{ inputs.version }} (archives, hashes, `versions/`).
+          labels: release
+          delete-branch: true
+      - name: CI on the pull request
+        if: ${{ !inputs.dry_run && steps.pr.outputs.pull-request-number }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: update/${{ inputs.port }}-${{ inputs.version }}
+        run: gh workflow run ci.yml --ref "$BRANCH" -f macos=true

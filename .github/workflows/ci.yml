@@ -1,0 +1,135 @@
+# Copyright (c) 2026 Devexperts LLC.
+# SPDX-License-Identifier: MPL-2.0
+
+# Checks every change of the ports: versions/ matches ports/, the update script, and an overlay install of the ports
+# with a consumer program that runs. macOS runs on schedule, by hand, and on pull requests labelled "release".
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also run the macOS rows
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The vcpkg tool and its built-in ports for the checks; move it forward together with the ports.
+  VCPKG_COMMIT: 5cad5d02c2d9e42995c440b56e9a99a9e164fe05
+
+jobs:
+  matrix:
+    runs-on: ubuntu-24.04
+    outputs:
+      include: ${{ steps.matrix.outputs.include }}
+    steps:
+      - id: matrix
+        env:
+          MACOS: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.macos) || contains(github.event.pull_request.labels.*.name, 'release') }}
+        run: |
+          rows='[
+            {"os": "windows-2022", "triplet": "x64-windows"},
+            {"os": "windows-2022", "triplet": "x64-windows-static"},
+            {"os": "ubuntu-24.04", "triplet": "x64-linux"},
+            {"os": "ubuntu-24.04-arm", "triplet": "arm64-linux"}'
+          if [ "$MACOS" = "true" ]; then
+            rows="$rows"', {"os": "macos-15", "triplet": "arm64-osx"}'
+          fi
+          echo "include=$(echo "$rows]" | jq -c .)" >> "$GITHUB_OUTPUT"
+
+  versions:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-vcpkg
+      - name: Update script tests
+        run: python3 -m unittest discover -s scripts -v
+      - name: versions/ matches ports/
+        run: |
+          status=0
+          for dir in ports/*/; do
+            port=$(basename "$dir")
+            if [ ! -f "versions/${port:0:1}-/$port.json" ]; then
+              echo "::notice::$port has no published version yet"
+              continue
+            fi
+            "$VCPKG_ROOT/vcpkg" x-add-version "$port" --x-builtin-ports-root=ports \
+              --x-builtin-registry-versions-dir=versions || status=1
+          done
+          if ! git diff --exit-code -- versions; then
+            echo "::error::a port changed without a new version in versions/: run vcpkg x-add-version for it"
+            status=1
+          fi
+          exit $status
+      - name: The registry resolves the published ports
+        run: |
+          mkdir -p "$RUNNER_TEMP/registry-consumer" && cd "$RUNNER_TEMP/registry-consumer"
+          ports=$(cd "$GITHUB_WORKSPACE/versions" && ls -- */*.json | xargs -n1 basename | sed 's/\.json$//')
+          jq -n --arg repo "file://$GITHUB_WORKSPACE" --arg baseline "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" \
+            --arg vcpkg_baseline "$VCPKG_COMMIT" --argjson ports "$(printf '%s\n' $ports | jq -R . | jq -s .)" '{
+              "default-registry": {"kind": "git", "repository": "https://github.com/microsoft/vcpkg",
+                                   "baseline": $vcpkg_baseline},
+              "registries": [{"kind": "git", "repository": $repo, "baseline": $baseline, "packages": $ports}]
+            }' > vcpkg-configuration.json
+          jq -n --argjson ports "$(printf '%s\n' $ports | jq -R . | jq -s .)" '{"dependencies": $ports}' > vcpkg.json
+          cat vcpkg-configuration.json vcpkg.json
+          "$VCPKG_ROOT/vcpkg" install --triplet x64-linux
+
+  ports:
+    needs: matrix
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.include) }}
+    runs-on: ${{ matrix.os }}
+    name: ports (${{ matrix.triplet }})
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-vcpkg
+      - name: Install the ports
+        shell: bash
+        run: |
+          ports=$(ls ports)
+          "$VCPKG_ROOT/vcpkg" install --overlay-ports=ports --triplet ${{ matrix.triplet }} $ports
+      - name: The static C runtime takes the SDK built with it
+        if: matrix.triplet == 'x64-windows-static'
+        shell: pwsh
+        run: |
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest `
+            -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          $deps = & $dumpbin /dependents "$env:VCPKG_ROOT\installed\x64-windows-static\bin\DxFeedGraalNativeSdk.dll"
+          $deps | Select-String '\.dll'
+          if ($deps -match 'VCRUNTIME|MSVCP') { throw 'the SDK DLL needs the dynamic C runtime' }
+      - name: Consumer
+        shell: bash
+        run: |
+          extra=()
+          if [ "${{ matrix.triplet }}" = "x64-windows-static" ]; then
+            extra+=('-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>')
+          fi
+          cmake -S test/consumer -B build -DCMAKE_BUILD_TYPE=Release -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" "${extra[@]}"
+          configs=(Release)
+          # Windows generators hold every configuration; Debug checks that vcpkg puts the SDK DLL next to the program.
+          if [ "$RUNNER_OS" = "Windows" ]; then configs+=(Debug); fi
+          for config in "${configs[@]}"; do
+            cmake --build build --config "$config"
+            ctest --test-dir build -C "$config" --output-on-failure --timeout 120
+          done
+      - name: Logs of failed builds
+        if: failure()
+        shell: bash
+        run: find "$VCPKG_ROOT/buildtrees" -name '*.log' -newer "$VCPKG_ROOT/.vcpkg-root" -exec tail -n 40 {} + || true

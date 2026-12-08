@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Devexperts LLC.
+# SPDX-License-Identifier: MPL-2.0
+
+name: Set up vcpkg
+description: Checks out microsoft/vcpkg at $VCPKG_COMMIT, bootstraps it and sets VCPKG_ROOT.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        root="$RUNNER_TEMP/vcpkg"
+        git init -q "$root"
+        git -C "$root" fetch -q --depth 1 https://github.com/microsoft/vcpkg "$VCPKG_COMMIT"
+        git -C "$root" checkout -q FETCH_HEAD
+        if [ "$RUNNER_OS" = "Linux" ] && [ "$(uname -m)" = "aarch64" ]; then
+          # vcpkg has no downloadable cmake and ninja for arm64 Linux: take the ones of the runner.
+          echo "VCPKG_FORCE_SYSTEM_BINARIES=1" >> "$GITHUB_ENV"
+          export VCPKG_FORCE_SYSTEM_BINARIES=1
+        fi
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          "$root/bootstrap-vcpkg.bat" -disableMetrics
+        else
+          "$root/bootstrap-vcpkg.sh" -disableMetrics
+        fi
+        echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
