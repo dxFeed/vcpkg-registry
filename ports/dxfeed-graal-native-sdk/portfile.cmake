@@ -63,6 +63,11 @@ else()
     # The library has no SONAME: link it by name, so that DT_NEEDED does not hold the path of the build machine.
     set(DXFG_EXTRA_PROPERTIES "IMPORTED_NO_SONAME TRUE")
 endif()
+if(NOT VCPKG_TARGET_IS_WINDOWS)
+    # The release library serves the Debug build of the application too (the config above has one location), and
+    # nothing has to be copied next to the program: no debug/ copy.
+    set(VCPKG_POLICY_MISMATCHED_NUMBER_OF_BINARIES enabled)
+endif()
 
 configure_file("${CMAKE_CURRENT_LIST_DIR}/${PORT}-config.cmake.in" "${CURRENT_PACKAGES_DIR}/share/${PORT}/${PORT}-config.cmake" @ONLY)
 include(CMakePackageConfigHelpers)
