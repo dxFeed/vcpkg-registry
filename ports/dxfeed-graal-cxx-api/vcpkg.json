@@ -1,0 +1,30 @@
+{
+  "name": "dxfeed-graal-cxx-api",
+  "version": "9.2.0",
+  "description": "dxFeed Graal C/C++ API: a C++ API for market data of dxFeed over the dxFeed Graal Native SDK.",
+  "homepage": "https://github.com/dxFeed/dxfeed-graal-cxx-api",
+  "license": "MPL-2.0",
+  "supports": "(windows & x64 & !uwp) | (linux & (x64 | arm64)) | (osx & (x64 | arm64))",
+  "dependencies": [
+    "date",
+    "dxfeed-graal-native-sdk",
+    "fmt",
+    "range-v3",
+    "ttldtor-bits",
+    "ttldtor-config",
+    "utfcpp",
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ],
+  "features": {
+    "c-api": {
+      "description": "The C API (dxfeed_graal_c_api/api.h), a library of its own"
+    }
+  }
+}

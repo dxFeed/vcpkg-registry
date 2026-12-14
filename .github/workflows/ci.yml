@@ -98,7 +98,8 @@ jobs:
       - name: Install the ports
         shell: bash
         run: |
-          ports=$(ls ports)
+          # The C++ API with the c-api feature, so the consumer checks both of its libraries.
+          ports=$(ls ports | sed 's/^dxfeed-graal-cxx-api$/dxfeed-graal-cxx-api[c-api]/')
           "$VCPKG_ROOT/vcpkg" install --overlay-ports=ports --triplet ${{ matrix.triplet }} $ports 2>&1 | tee install.log
           # vcpkg reports problems of its post-build checks as warnings only.
           if grep -q 'post-build check problem' install.log; then

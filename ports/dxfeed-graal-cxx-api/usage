@@ -1,0 +1,11 @@
+dxfeed-graal-cxx-api provides CMake targets:
+
+  find_package(dxFeedGraalCxxApi CONFIG REQUIRED)
+  # The shared library on a dynamic triplet (x64-windows):
+  target_link_libraries(main PRIVATE dxfcxx::dxfcxx)
+  # The static library on a static triplet (x64-windows-static, x64-linux, arm64-osx, ...):
+  target_link_libraries(main PRIVATE dxfcxx::static)
+
+With the c-api feature, the C API (dxfeed_graal_c_api/api.h): dxfcxx::dxfc or dxfcxx::dxfc_static.
+
+The library of the dxFeed Graal Native SDK stays shared on every triplet; the application needs it at run time.
