@@ -4,7 +4,8 @@ A [vcpkg](https://vcpkg.io) git registry with the packages of [dxFeed](https://d
 C/C++ API and its dependencies.
 
 > [!NOTE]
-> The registry is being set up: the ports below are added as they become ready. Until then, use the
+> The registry is being set up: the ports below are added as they become ready, and `dxfeed-graal-cxx-api` gets its
+> first version with the next release of the C/C++ API. Until then, use the
 > [releases of the C/C++ API](https://github.com/dxFeed/dxfeed-graal-cxx-api/releases) or build it from source.
 
 ## Ports
