@@ -27,8 +27,10 @@ USER_AGENT = "dxfeed-vcpkg-registry-update-port"
 
 # The SHA-512 lines of a prebuilt port: set(SHA512_<archive> "<hash>")
 ARCHIVE_HASH = re.compile(r'^set\(SHA512_(?P<archive>[\w.-]+) "(?P<hash>[0-9a-f]+)"\)$', re.MULTILINE)
-# The SHA-512 of vcpkg_from_github
+# The SHA-512 and the REF of vcpkg_from_github
 SOURCE_HASH = re.compile(r"^(?P<indent>\s*)SHA512 (?P<hash>[0-9a-f]+)$", re.MULTILINE)
+SOURCE_REF = re.compile(r"^(?P<indent>\s*)REF (?P<ref>\S+)$", re.MULTILINE)
+RELEASE_REF = 'REF "v${VERSION}"'
 
 
 class UpdateError(Exception):
@@ -71,7 +73,10 @@ class PrebuiltReleasePort:
 
 
 class GitHubSourcePort:
-    """A port that builds the source archive of a GitHub tag (vcpkg_from_github)."""
+    """A port that builds the source archive of a GitHub tag (vcpkg_from_github).
+
+    A port without a released version yet builds a commit: its REF becomes the tag of the version.
+    """
 
     def __init__(self, repo):
         self.repo = repo
@@ -79,15 +84,19 @@ class GitHubSourcePort:
     def compute_hashes(self, portfile_text, version, download):
         if len(SOURCE_HASH.findall(portfile_text)) != 1:
             raise UpdateError("the portfile must have exactly one SHA512 line of vcpkg_from_github")
+        if len(SOURCE_REF.findall(portfile_text)) != 1:
+            raise UpdateError("the portfile must have exactly one REF line of vcpkg_from_github")
         sha512, _, _ = download(f"https://github.com/{self.repo}/archive/v{version}.tar.gz")
         return {"source": sha512}
 
     @staticmethod
     def apply_hashes(portfile_text, hashes):
-        return SOURCE_HASH.sub(lambda m: f'{m.group("indent")}SHA512 {hashes["source"]}', portfile_text)
+        text = SOURCE_REF.sub(lambda m: f'{m.group("indent")}{RELEASE_REF}', portfile_text)
+        return SOURCE_HASH.sub(lambda m: f'{m.group("indent")}SHA512 {hashes["source"]}', text)
 
 
 PORTS = {
+    "dxfeed-graal-cxx-api": GitHubSourcePort("dxFeed/dxfeed-graal-cxx-api"),
     "dxfeed-graal-native-sdk": PrebuiltReleasePort("dxFeed/dxfeed-graal-native-sdk", "graal-native-sdk", "SHA256SUMS"),
     "ttldtor-bits": GitHubSourcePort("ttldtor/bits"),
     "ttldtor-config": GitHubSourcePort("ttldtor/config"),

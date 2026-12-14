@@ -12,6 +12,7 @@ on:
         description: Port
         type: choice
         options:
+          - dxfeed-graal-cxx-api
           - dxfeed-graal-native-sdk
           - ttldtor-config
           - ttldtor-bits

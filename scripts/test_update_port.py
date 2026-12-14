@@ -108,6 +108,17 @@ class UpdatePortTest(unittest.TestCase):
                 up.update("ttldtor-bits", "1.0.0", vcpkg="vcpkg", download_file=download, root=self.root)
         self.assertEqual(run.call_args.args[0][:3], ["vcpkg", "x-add-version", "ttldtor-bits"])
 
+    def test_commit_ref_becomes_release_tag(self):
+        commit_portfile = SOURCE_PORTFILE.replace('REF "v${VERSION}"', "REF 48d20bfe02d94d074791e0bc1cd9ddf00259e894")
+        port_dir = make_port(self.root, "dxfeed-graal-cxx-api", commit_portfile, "9.2.0")
+        download = fake_download({"dxfeed-graal-cxx-api/archive/v9.2.0.tar.gz": b"src"})
+        self.assertTrue(up.update("dxfeed-graal-cxx-api", "9.2.0", add_version=False, download_file=download,
+                                  root=self.root))
+        text = (port_dir / "portfile.cmake").read_text(encoding="utf-8")
+        self.assertIn('\n    REF "v${VERSION}"\n', text)
+        self.assertIn(f"\n    SHA512 {hashlib.sha512(b'src').hexdigest()}\n", text)
+        self.assertIn("\n    HEAD_REF main\n", text)
+
     def test_port_lists_agree(self):
         """The ports of the script, of ports/ and of the update workflow are the same."""
         repo = Path(__file__).resolve().parent.parent
