@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: MPL-2.0
 """Offline tests of update-port.py: python3 -m unittest discover -s scripts"""
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import re
 import subprocess
@@ -163,6 +165,62 @@ class UpdatePortTest(unittest.TestCase):
     def test_bad_version(self):
         with self.assertRaisesRegex(up.UpdateError, "X.Y.Z"):
             up.update("ttldtor-bits", "v1.0", add_version=False, download_file=fake_download({}), root=self.root)
+
+    def test_draft_tag_is_built_by_its_name(self):
+        port_dir = make_port(self.root, "ttldtor-bits", SOURCE_PORTFILE, "1.0.0")
+        download = fake_download({"ttldtor/bits/archive/v1.1.0-draft2.tar.gz": b"draft"})
+        self.assertTrue(up.update("ttldtor-bits", "1.1.0", add_version=False, download_file=download,
+                                  root=self.root, tag="v1.1.0-draft2"))
+        text = (port_dir / "portfile.cmake").read_text(encoding="utf-8")
+        self.assertIn('\n    REF "v1.1.0-draft2"\n', text)
+        self.assertIn(f"\n    SHA512 {hashlib.sha512(b'draft').hexdigest()}\n", text)
+        # The tag of the version itself keeps the REF that follows the version.
+        download = fake_download({"ttldtor/bits/archive/v1.1.0.tar.gz": b"tag"})
+        self.assertTrue(up.update("ttldtor-bits", "1.1.0", add_version=False, download_file=download,
+                                  root=self.root, tag="v1.1.0"))
+        self.assertIn('\n    REF "v${VERSION}"\n', (port_dir / "portfile.cmake").read_text(encoding="utf-8"))
+
+    def test_prebuilt_draft_tag_downloads_from_its_release(self):
+        make_port(self.root, "dxfeed-graal-native-sdk", SDK_PORTFILE, "3.20.0")
+        base = "releases/download/v3.21.0-draft1/graal-native-sdk-3.21.0-"
+        download = fake_download({base + "amd64-windows.zip": b"w", base + "amd64-linux.zip": b"l",
+                                  "releases/download/v3.21.0-draft1/SHA256SUMS": (
+                                      f"{hashlib.sha256(b'w').hexdigest()}  graal-native-sdk-3.21.0-amd64-windows.zip\n"
+                                      f"{hashlib.sha256(b'l').hexdigest()}  graal-native-sdk-3.21.0-amd64-linux.zip\n"
+                                  ).encode()})
+        self.assertTrue(up.update("dxfeed-graal-native-sdk", "3.21.0", add_version=False, download_file=download,
+                                  root=self.root, tag="v3.21.0-draft1"))
+
+    def test_pending_releases(self):
+        make_port(self.root, "dxfeed-graal-native-sdk", SDK_PORTFILE, "3.20.0")
+        # Not published, starts at 9.2.0 from a commit.
+        make_port(self.root, "dxfeed-graal-cxx-api", SOURCE_PORTFILE, "9.2.0")
+        make_port(self.root, "ttldtor-config", SOURCE_PORTFILE, "1.0.3")
+        make_port(self.root, "ttldtor-bits", SOURCE_PORTFILE, "1.0.0")
+        for port, version in (("dxfeed-graal-native-sdk", "3.20.0"), ("ttldtor-config", "1.0.3"),
+                              ("ttldtor-bits", "1.0.0")):
+            versions_dir = self.root / "versions" / f"{port[0]}-"
+            versions_dir.mkdir(parents=True, exist_ok=True)
+            (versions_dir / f"{port}.json").write_text(
+                json.dumps({"versions": [{"git-tree": "x", "version": version, "port-version": 0}]}), encoding="utf-8")
+        repos = {port: kind.repo for port, kind in up.PORTS.items()}
+        current = {repos["dxfeed-graal-native-sdk"]: "v3.20.0", repos["dxfeed-graal-cxx-api"]: "v9.1.0",
+                   repos["ttldtor-config"]: "v1.0.3"}
+        # The releases are in the registry; 9.1.0 is older than the first version of the C/C++ API port; bits has
+        # no release.
+        self.assertEqual(up.pending(current.get, root=self.root), [])
+        newer = dict(current)
+        # A tag without v is not a version of the ports: they download v<version>.
+        newer.update({repos["dxfeed-graal-native-sdk"]: "v3.21.0", repos["dxfeed-graal-cxx-api"]: "v9.2.0",
+                      repos["ttldtor-config"]: "v1.0.4", repos["ttldtor-bits"]: "1.0.1"})
+        self.assertEqual(up.pending(newer.get, root=self.root),
+                         [("dxfeed-graal-cxx-api", "9.2.0"), ("dxfeed-graal-native-sdk", "3.21.0"),
+                          ("ttldtor-config", "1.0.4")])
+
+    def test_command_line(self):
+        for argv in ([], ["ttldtor-bits"], ["--pending", "ttldtor-bits", "1.0.0"], ["--pending", "--tag", "v1"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                up.main(argv)
 
 
 if __name__ == "__main__":
