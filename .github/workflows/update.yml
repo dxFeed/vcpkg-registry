@@ -1,11 +1,14 @@
 # Copyright (c) 2026 Devexperts LLC.
 # SPDX-License-Identifier: MPL-2.0
 
-# Updates a port to an upstream version and opens a pull request with it. The pull request comes from GITHUB_TOKEN,
+# Updates a port to an upstream version and opens a pull request with it: every day for the latest upstream releases
+# that the registry does not have yet, or by hand for one port and version. The pull request comes from GITHUB_TOKEN,
 # which does not start CI by itself, so the workflow starts CI on the branch of the pull request.
 name: Update a port
 
 on:
+  schedule:
+    - cron: '0 5 * * *'
   workflow_dispatch:
     inputs:
       port:
@@ -20,6 +23,10 @@ on:
         description: Upstream version (X.Y.Z)
         type: string
         required: true
+      tag:
+        description: Upstream tag of the archives, such as a draft tag (default v<version>; only with a dry run)
+        type: string
+        default: ''
       dry_run:
         description: Show the change without a pull request
         type: boolean
@@ -30,23 +37,61 @@ permissions:
   pull-requests: write
   actions: write
 
-concurrency:
-  group: update-${{ inputs.port }}-${{ inputs.version }}
-
 jobs:
+  pending:
+    runs-on: ubuntu-24.04
+    outputs:
+      include: ${{ steps.pending.outputs.include }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Ports and versions to update
+        id: pending
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+          PORT: ${{ inputs.port }}
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$MANUAL" = true ]; then
+            if [ -n "$TAG" ] && [ "$DRY_RUN" != true ]; then
+              echo "::error::A tag other than v<version> is only for a dry run: the pull request would publish it"
+              exit 1
+            fi
+            echo "$PORT $VERSION" > pending.txt
+          else
+            python3 scripts/update-port.py --pending > pending.txt
+          fi
+          cat pending.txt
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json
+          rows = [dict(zip(("port", "version"), line.split())) for line in open("pending.txt") if line.strip()]
+          print("include=" + json.dumps(rows))
+          EOF
+
   update:
+    needs: pending
+    if: needs.pending.outputs.include != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pending.outputs.include) }}
+    concurrency:
+      group: update-${{ matrix.port }}-${{ matrix.version }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-vcpkg
       - name: Update the port
         env:
-          PORT: ${{ inputs.port }}
-          VERSION: ${{ inputs.version }}
+          PORT: ${{ matrix.port }}
+          VERSION: ${{ matrix.version }}
+          TAG: ${{ inputs.tag }}
         run: |
-          python3 scripts/update-port.py "$PORT" "$VERSION"
+          python3 scripts/update-port.py "$PORT" "$VERSION" ${TAG:+--tag "$TAG"}
           {
-            echo '### Change'
+            echo "### $PORT $VERSION"
             echo '```diff'
             git diff
             git status --short -- versions
@@ -57,15 +102,16 @@ jobs:
         if: ${{ !inputs.dry_run }}
         uses: peter-evans/create-pull-request@v8
         with:
-          branch: update/${{ inputs.port }}-${{ inputs.version }}
-          commit-message: "${{ inputs.port }}: ${{ inputs.version }}"
-          title: "${{ inputs.port }}: ${{ inputs.version }}"
-          body: Updates `${{ inputs.port }}` to ${{ inputs.version }} (archives, hashes, `versions/`).
+          branch: update/${{ matrix.port }}-${{ matrix.version }}
+          commit-message: "${{ matrix.port }}: ${{ matrix.version }}"
+          title: "${{ matrix.port }}: ${{ matrix.version }}"
+          body: Updates `${{ matrix.port }}` to ${{ matrix.version }} (archives, hashes, `versions/`).
           labels: release
           delete-branch: true
+      # Only when the branch changed: a daily run for a pull request that is still open changes nothing.
       - name: CI on the pull request
-        if: ${{ !inputs.dry_run && steps.pr.outputs.pull-request-number }}
+        if: ${{ !inputs.dry_run && (steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated') }}
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: update/${{ inputs.port }}-${{ inputs.version }}
+          BRANCH: update/${{ matrix.port }}-${{ matrix.version }}
         run: gh workflow run ci.yml --ref "$BRANCH" -f macos=true

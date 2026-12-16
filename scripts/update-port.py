@@ -3,11 +3,16 @@
 # SPDX-License-Identifier: MPL-2.0
 """Update a port of this registry to an upstream version.
 
-    update-port.py <port> <version> [--vcpkg PATH] [--no-add-version]
+    update-port.py <port> <version> [--tag TAG] [--vcpkg PATH] [--no-add-version]
+    update-port.py --pending
 
 Downloads the upstream archives of the tag v<version> (the tag the portfiles download), writes their SHA-512 into
 the port, sets the version in vcpkg.json and records it in versions/ with `vcpkg x-add-version`. The same version
 with new hashes gets a new port-version. Nothing changes when the port already has the version and the hashes.
+--tag takes the archives of another tag, such as a draft tag of a trial run; a source port then builds that tag.
+
+--pending prints "<port> <version>" for every port whose upstream has a latest release X.Y.Z that versions/ does not
+list and that is not older than the versions of the port.
 """
 
 import argparse
@@ -45,11 +50,11 @@ class PrebuiltReleasePort:
         self.asset_prefix = asset_prefix
         self.checksums_asset = checksums_asset
 
-    def compute_hashes(self, portfile_text, version, download):
+    def compute_hashes(self, portfile_text, version, tag, download):
         archives = [m.group("archive") for m in ARCHIVE_HASH.finditer(portfile_text)]
         if not archives:
             raise UpdateError("the portfile has no set(SHA512_<archive> ...) lines")
-        base = f"https://github.com/{self.repo}/releases/download/v{version}/"
+        base = f"https://github.com/{self.repo}/releases/download/{tag}/"
         expected_sha256 = {}
         if self.checksums_asset:
             expected_sha256 = parse_sha256sums(download(base + self.checksums_asset, want_bytes=True)[2].decode())
@@ -67,7 +72,7 @@ class PrebuiltReleasePort:
         return hashes
 
     @staticmethod
-    def apply_hashes(portfile_text, hashes):
+    def apply_hashes(portfile_text, hashes, tag):
         return ARCHIVE_HASH.sub(lambda m: f'set(SHA512_{m.group("archive")} "{hashes[m.group("archive")]}")',
                                 portfile_text)
 
@@ -81,17 +86,19 @@ class GitHubSourcePort:
     def __init__(self, repo):
         self.repo = repo
 
-    def compute_hashes(self, portfile_text, version, download):
+    def compute_hashes(self, portfile_text, version, tag, download):
         if len(SOURCE_HASH.findall(portfile_text)) != 1:
             raise UpdateError("the portfile must have exactly one SHA512 line of vcpkg_from_github")
         if len(SOURCE_REF.findall(portfile_text)) != 1:
             raise UpdateError("the portfile must have exactly one REF line of vcpkg_from_github")
-        sha512, _, _ = download(f"https://github.com/{self.repo}/archive/v{version}.tar.gz")
+        sha512, _, _ = download(f"https://github.com/{self.repo}/archive/{tag}.tar.gz")
         return {"source": sha512}
 
     @staticmethod
-    def apply_hashes(portfile_text, hashes):
-        text = SOURCE_REF.sub(lambda m: f'{m.group("indent")}{RELEASE_REF}', portfile_text)
+    def apply_hashes(portfile_text, hashes, tag):
+        # The tag of the version keeps the REF that follows the version; another tag (a trial run) is named as is.
+        ref = RELEASE_REF if tag is None else f'REF "{tag}"'
+        text = SOURCE_REF.sub(lambda m: f'{m.group("indent")}{ref}', portfile_text)
         return SOURCE_HASH.sub(lambda m: f'{m.group("indent")}SHA512 {hashes["source"]}', text)
 
 
@@ -153,12 +160,58 @@ def set_version(manifest_text, version, bump_port_version):
     return json.dumps(ordered, indent=2, ensure_ascii=False) + "\n"
 
 
-def is_published(root, port, version):
+def published_versions(root, port):
     versions_file = root / "versions" / f"{port[0]}-" / f"{port}.json"
     if not versions_file.is_file():
-        return False
+        return set()
     entries = json.loads(versions_file.read_text(encoding="utf-8")).get("versions", [])
-    return any(entry.get("version") == version for entry in entries)
+    return {entry["version"] for entry in entries if "version" in entry}
+
+
+def is_published(root, port, version):
+    return version in published_versions(root, port)
+
+
+def latest_release(repo):
+    """The tag of the latest release of a GitHub repository (not a draft or a pre-release), or None without one."""
+    request = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest",
+                                     headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"})
+    if os.environ.get("GITHUB_TOKEN"):
+        request.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.load(response)["tag_name"]
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise UpdateError(f"the latest release of {repo}: HTTP {e.code}") from e
+    except urllib.error.URLError as e:
+        raise UpdateError(f"the latest release of {repo}: {e.reason}") from e
+
+
+def version_key(version):
+    return tuple(int(part) for part in version.split("."))
+
+
+def pending(latest=latest_release, root=ROOT):
+    """[(port, version)]: the latest upstream releases that the registry does not publish yet.
+
+    A release older than a version of the port is not pending: a port can start at a version that is not released yet
+    (a commit in REF) while the latest release is an older one it does not build.
+    """
+    result = []
+    for port in sorted(PORTS):
+        tag = latest(PORTS[port].repo)
+        # The ports download the tag v<version>: another tag is not a version of them.
+        if not tag or not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+            continue
+        version = tag[1:]
+        published = published_versions(root, port)
+        manifest = json.loads((root / "ports" / port / "vcpkg.json").read_text(encoding="utf-8"))
+        known = published | {manifest["version"]}
+        if version not in published and all(version_key(version) >= version_key(v) for v in known):
+            result.append((port, version))
+    return result
 
 
 def find_vcpkg(explicit):
@@ -175,8 +228,8 @@ def find_vcpkg(explicit):
     return found
 
 
-def update(port, version, vcpkg=None, add_version=True, download_file=download, root=ROOT):
-    """Returns True when the port changed."""
+def update(port, version, vcpkg=None, add_version=True, download_file=download, root=ROOT, tag=None):
+    """Returns True when the port changed. tag: the upstream tag (v<version> by default)."""
     if port not in PORTS:
         raise UpdateError(f"unknown port {port}; known: {', '.join(sorted(PORTS))}")
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
@@ -187,8 +240,9 @@ def update(port, version, vcpkg=None, add_version=True, download_file=download, 
     portfile_text = portfile_path.read_text(encoding="utf-8")
     manifest_text = manifest_path.read_text(encoding="utf-8")
 
-    hashes = kind.compute_hashes(portfile_text, version, download_file)
-    new_portfile = kind.apply_hashes(portfile_text, hashes)
+    other_tag = tag if tag and tag != f"v{version}" else None
+    hashes = kind.compute_hashes(portfile_text, version, other_tag or f"v{version}", download_file)
+    new_portfile = kind.apply_hashes(portfile_text, hashes, other_tag)
     same_version = json.loads(manifest_text)["version"] == version
     if same_version and new_portfile == portfile_text:
         print(f"{port} {version}: up to date")
@@ -213,13 +267,22 @@ def update(port, version, vcpkg=None, add_version=True, download_file=download, 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("port", choices=sorted(PORTS))
-    parser.add_argument("version", help="upstream version X.Y.Z")
+    parser.add_argument("port", nargs="?", choices=sorted(PORTS))
+    parser.add_argument("version", nargs="?", help="upstream version X.Y.Z")
+    parser.add_argument("--tag", help="the upstream tag of the archives (default: v<version>)")
     parser.add_argument("--vcpkg", help="path to the vcpkg executable (default: $VCPKG_ROOT/vcpkg or PATH)")
     parser.add_argument("--no-add-version", action="store_true", help="do not run vcpkg x-add-version")
+    parser.add_argument("--pending", action="store_true", help="print the latest upstream releases to add")
     args = parser.parse_args(argv)
+    other = args.port or args.version or args.tag or args.vcpkg or args.no_add_version
+    if args.pending == bool(other) or (not args.pending and not args.version):
+        parser.error("give <port> <version> [options], or --pending alone")
     try:
-        update(args.port, args.version, args.vcpkg, not args.no_add_version)
+        if args.pending:
+            for port, version in pending():
+                print(port, version)
+        else:
+            update(args.port, args.version, args.vcpkg, not args.no_add_version, tag=args.tag)
     except UpdateError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

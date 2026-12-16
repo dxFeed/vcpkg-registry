@@ -84,7 +84,8 @@ Issues and pull requests are welcome. A port change also updates `versions/`: ru
 `vcpkg x-add-version <port> --x-builtin-ports-root=ports --x-builtin-registry-versions-dir=versions` for the changed
 port (not `--all`: a port may sit in `ports/` before its first version is published). `scripts/update-port.py <port>
 <version>` moves a port to an upstream version (downloads, hashes, `versions/`); the "Update a port" workflow runs it
-and opens the pull request. CI checks `versions/`, installs the ports with `--overlay-ports` and runs the programs in
+and opens the pull request, by hand or every day for the latest upstream releases the registry does not have yet. CI
+checks `versions/`, installs the ports with `--overlay-ports` and runs the programs in
 `test/consumer`.
 
 ## License
