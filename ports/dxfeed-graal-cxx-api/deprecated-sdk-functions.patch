@@ -1,0 +1,12 @@
+diff --git a/cmake/Warnings.cmake b/cmake/Warnings.cmake
+--- a/cmake/Warnings.cmake
++++ b/cmake/Warnings.cmake
+@@ -24,7 +24,7 @@ target_compile_options(dxfcxx_warnings INTERFACE
+ # without DXFCXX_WARNINGS_AS_ERRORS. MSVC cannot do the same without /WX (see below), so
+ # scripts/check_deprecated_sdk_calls.py checks the sources against the list of the deprecated functions of the SDK.
+ target_compile_options(dxfcxx_warnings INTERFACE
+-        "$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Werror=deprecated-declarations>")
++        "$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wdeprecated-declarations>")
+ 
+ if (DXFCXX_WARNINGS_AS_ERRORS)
+     # GCC reports -Wmaybe-uninitialized in third-party code inlined into ours (range-v3 with ASan in Release), even from

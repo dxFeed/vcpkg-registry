@@ -2,7 +2,7 @@
   "default": {
     "dxfeed-graal-cxx-api": {
       "baseline": "9.2.0",
-      "port-version": 0
+      "port-version": 1
     },
     "dxfeed-graal-native-sdk": {
       "baseline": "3.21.1",
