@@ -3,11 +3,6 @@
 A [vcpkg](https://vcpkg.io) git registry with the packages of [dxFeed](https://dxfeed.com), such as the dxFeed Graal
 C/C++ API and its dependencies.
 
-> [!NOTE]
-> The registry is being set up: the ports below are added as they become ready, and `dxfeed-graal-cxx-api` gets its
-> first version with the next release of the C/C++ API. Until then, use the
-> [releases of the C/C++ API](https://github.com/dxFeed/dxfeed-graal-cxx-api/releases) or build it from source.
-
 ## Ports
 
 | Port | What it is | License |
@@ -68,15 +63,20 @@ The triplet chooses the linkage, and the target name follows it:
 | `x64-windows-static` (static MSVC runtime), `x64-windows-static-md` | static | `dxfcxx::static` | `dxfcxx::dxfc_static` |
 | `x64-linux`, `arm64-linux`, `x64-osx`, `arm64-osx` | static | `dxfcxx::static` | `dxfcxx::dxfc_static` |
 
+With `x64-windows-static`, your project needs the static runtime too: set `CMAKE_MSVC_RUNTIME_LIBRARY` to
+`MultiThreaded$<$<CONFIG:Debug>:Debug>`.
+
 The SDK (`dxfeed-graal-native-sdk`, CMake package of the same name, target `DxFeedGraalNativeSdk`) is a shared library
 on every triplet; on Windows the vcpkg toolchain copies the DLL next to the executable (Release and Debug), elsewhere
 the application finds it through its run path. It is
-large (55-70 MB per platform), so it comes as a separate port with its own version, as in the other dxFeed Graal APIs.
+large (55-96 MB, by platform and version), so it comes as a separate port with its own version, as in the other dxFeed
+Graal APIs.
 
 ## Updating
 
 The ports follow the releases of the SDK and of the C/C++ API. To pick up a new version, move the registry baseline in
-`vcpkg-configuration.json` to a newer commit of this repository, or pin a version with `overrides` in `vcpkg.json`.
+`vcpkg-configuration.json` to a newer commit of this repository (`vcpkg x-update-baseline` moves all the baselines to
+the latest commits), or pin a version with `overrides` in `vcpkg.json`.
 
 ## Contributing
 
