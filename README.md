@@ -85,8 +85,8 @@ Issues and pull requests are welcome. A port change also updates `versions/`: ru
 port (not `--all`: a port may sit in `ports/` before its first version is published). `scripts/update-port.py <port>
 <version>` moves a port to an upstream version (downloads, hashes, `versions/`); the "Update a port" workflow runs it
 and opens the pull request, by hand or every day for the latest upstream releases the registry does not have yet. CI
-checks `versions/`, installs the ports with `--overlay-ports` and runs the programs in
-`test/consumer`.
+checks `versions/`, installs the ports with `--overlay-ports` and runs the programs in `test/consumer`. GitHub does not
+list the checks of CI in a pull request of the workflow: merge it after the comment "CI passed".
 
 ## License
 

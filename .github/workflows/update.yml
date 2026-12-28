@@ -105,7 +105,10 @@ jobs:
           branch: update/${{ matrix.port }}-${{ matrix.version }}
           commit-message: "${{ matrix.port }}: ${{ matrix.version }}"
           title: "${{ matrix.port }}: ${{ matrix.version }}"
-          body: Updates `${{ matrix.port }}` to ${{ matrix.version }} (archives, hashes, `versions/`).
+          body: |
+            Updates `${{ matrix.port }}` to ${{ matrix.version }} (archives, hashes, `versions/`).
+
+            GitHub does not list the checks of the CI here: merge after its comment says that it passed.
           labels: release
           delete-branch: true
       # Only when the branch changed: a daily run for a pull request that is still open changes nothing.

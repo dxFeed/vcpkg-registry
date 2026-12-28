@@ -135,3 +135,34 @@ jobs:
         if: failure()
         shell: bash
         run: find "$VCPKG_ROOT/buildtrees" -name '*.log' -newer "$VCPKG_ROOT/.vcpkg-root" -exec tail -n 40 {} + || true
+
+  # The "Update a port" workflow starts this CI on the branch of its pull request, and GitHub does not list the checks of such a
+  # run in the pull request: the result comes as a comment.
+  report:
+    needs: [matrix, versions, ports]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'update/') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment in the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          number=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number \
+            --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            echo "$BRANCH has no open pull request"
+            exit 0
+          fi
+          failed=$(jq -r '[to_entries[] | select(.value.result != "success") | "`\(.key)`: \(.value.result)"]
+            | join(", ")' <<< "$NEEDS")
+          if [ -z "$failed" ]; then
+            result="✅ **CI passed**"
+          else
+            result="❌ **CI did not pass** ($failed), do not merge"
+          fi
+          gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body "$result: [the run]($RUN_URL) on $GITHUB_SHA."
