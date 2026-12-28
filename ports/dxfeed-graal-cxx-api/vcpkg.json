@@ -1,6 +1,7 @@
 {
   "name": "dxfeed-graal-cxx-api",
   "version": "9.2.0",
+  "port-version": 1,
   "description": "dxFeed Graal C/C++ API: a C++ API for market data of dxFeed over the dxFeed Graal Native SDK.",
   "homepage": "https://github.com/dxFeed/dxfeed-graal-cxx-api",
   "license": "MPL-2.0",

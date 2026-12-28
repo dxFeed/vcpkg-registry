@@ -1,12 +1,17 @@
-# Until the first release with the packaged build, the port builds a commit of main and has no published version (the
-# CMake package has the version of that commit): the update script puts the tag and its hash here and adds the version
-# to versions/.
+# The API 9.2.0 makes the use of a deprecated function of the SDK an error (GCC and Clang), and the SDK 3.21 deprecated
+# functions that it uses: there it is a warning.
+set(SOURCE_PATCHES "")
+if (VERSION VERSION_EQUAL "9.2.0")
+    set(SOURCE_PATCHES deprecated-sdk-functions.patch)
+endif ()
+
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO dxFeed/dxfeed-graal-cxx-api
     REF "v${VERSION}"
     SHA512 48027ccc218bb0e065d8b7bdc05e7e51232f889361d534113d804bc7e91d09acfac4289ad1802e2c14fb7c26af705830a72bf377e54ab34a58d20443f4992598
     HEAD_REF main
+    PATCHES ${SOURCE_PATCHES}
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS
