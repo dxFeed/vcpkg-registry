@@ -5,7 +5,7 @@
       "port-version": 1
     },
     "dxfeed-graal-native-sdk": {
-      "baseline": "3.21.1",
+      "baseline": "3.21.2",
       "port-version": 0
     },
     "ttldtor-bits": {
