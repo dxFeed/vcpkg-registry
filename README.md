@@ -11,7 +11,7 @@ C/C++ API and its dependencies.
 | `dxfeed-graal-cxx-api` | [dxFeed Graal C/C++ API](https://github.com/dxFeed/dxfeed-graal-cxx-api), built from source; the `c-api` feature adds the C API | MPL-2.0 |
 | `ttldtor-config`, `ttldtor-bits` | header-only libraries the C++ API uses: [ttldtor/config](https://github.com/ttldtor/config) (CMake target `config::config`), [ttldtor/bits](https://github.com/ttldtor/bits) (`bits::bits`) | BSL-1.0 |
 
-Platforms: Windows x64, Linux x64 and arm64, macOS x64 and arm64.
+Platforms: Windows x64, Linux x64 and arm64, macOS arm64. The last versions for macOS x64 (Intel Macs) are the SDK 3.21.x.
 
 ## Using the registry
 
