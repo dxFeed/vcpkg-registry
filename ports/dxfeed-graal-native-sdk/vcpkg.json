@@ -1,6 +1,6 @@
 {
   "name": "dxfeed-graal-native-sdk",
-  "version": "3.21.1",
+  "version": "3.21.2",
   "description": "dxFeed Graal Native SDK: the dxFeed Java API compiled to a native shared library by GraalVM Native Image, with its C headers (prebuilt).",
   "homepage": "https://github.com/dxFeed/dxfeed-graal-native-sdk",
   "license": "MPL-2.0",
