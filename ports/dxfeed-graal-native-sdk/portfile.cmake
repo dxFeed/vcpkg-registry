@@ -1,11 +1,10 @@
 # The prebuilt dxFeed Graal Native SDK: one archive per platform from the GitHub release of the SDK.
 # The SHA-512 lines are written by scripts/update-port.py.
-set(SHA512_amd64-windows "099afde4822b9b07485615f6e1801fc33b4e577f77c6e0b241f04671295e7f25fdd2400ebf82888f84a5ad907f9983232d97a45ad2d097043c5c660e7a444077")
-set(SHA512_amd64-windows-static-crt "468c8ac1cf37fb404d6f6690447cbc87d1d9c832c68470ef167d146bf901ffbc2d1f7e7a57d89acbce65960489d178a298dcba15771cb4130fcebf24dfc16066")
-set(SHA512_amd64-linux "a56ceb267d1875ca3aadd049ca0f1057677a4f8698fb7576b7b00e8f96852cf868476536704c785a448f351c79f8ac2fd0ea8abb5b6a23d8fbe3f52fe2d72fa3")
-set(SHA512_aarch64-linux "083b5a8f89ef1c786ca459b4c27dd9a9395b692606e0b8313d475bf5cacc9bd463d407d7b18b65ff6ebdbe7e1a57d6c2c17d503b25e1523a0aee6f29b3b0112d")
-set(SHA512_x86_64-osx "eb70d9220c712509c6d579e2a51501d9b07bce2b7a70bae15a0aa6254389dab6e3db25e01f400d84caf5124bd5c79f19d34e252eafeca64fb2661ef301ecee0a")
-set(SHA512_aarch64-osx "eb750b8790a44ff526414b85edb4fa5012d4ecb4e3efa8f5d0a0c1b9ddc903b99202f2615ecb4056eac4f7f0ca1c80b464a1a2adb32bf55fc9a116dd5d0b8dde")
+set(SHA512_amd64-windows "2e0e20c3df69cb2592ba376d44359e525077c2ddf48122949956fe7771f112f896d982f4e8895a14fc037e656cc2d3ec999a3c3b2d6e9cc0fc2639361c824387")
+set(SHA512_amd64-windows-static-crt "a451af6d10953301bfa2b4ae82319315c379fe5834e5bd30b94f7320d3a3708bfd75e8d93b3fb95378e62d1352dad17841d8ce7a4bcfec60cd00954983d4caad")
+set(SHA512_amd64-linux "3fe51b344732181bcb925d4f0543ad5d6a1223c706a76daf9a11ca54489ad6c9100f16ee0ead9dc8226b23ec50c8cbb212906165a992b028a53d88f5183a7596")
+set(SHA512_aarch64-linux "8ead8b9761030a83c25597aafca992bc86478af3c6154816ded5a843a29aec67586622cee1344ed36f14145f736306ddce98be01e229f3063f565b9f8add9849")
+set(SHA512_aarch64-osx "b9bbdcaba17b8f9db2122eca112937b96b09afb3000eded2fc9a56873d11a9a4df390dc278f09be1773e8a4768e02f98549b67ea4255b4517446304725a77e41")
 
 # The archives hold release binaries only; they serve the debug configuration as well.
 set(VCPKG_BUILD_TYPE release)
@@ -25,7 +24,7 @@ elseif(VCPKG_TARGET_IS_LINUX AND VCPKG_TARGET_ARCHITECTURE STREQUAL "x64")
 elseif(VCPKG_TARGET_IS_LINUX AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
     set(archive aarch64-linux)
 elseif(VCPKG_TARGET_IS_OSX AND VCPKG_TARGET_ARCHITECTURE STREQUAL "x64")
-    set(archive x86_64-osx)
+    message(FATAL_ERROR "${PORT} has no library for Intel Macs since 4.0.0; the last versions with it are 3.21.x")
 elseif(VCPKG_TARGET_IS_OSX AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
     set(archive aarch64-osx)
 else()
