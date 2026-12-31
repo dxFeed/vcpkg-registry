@@ -216,6 +216,13 @@ class UpdatePortTest(unittest.TestCase):
         self.assertEqual(up.pending(newer.get, root=self.root),
                          [("dxfeed-graal-cxx-api", "9.2.0"), ("dxfeed-graal-native-sdk", "3.21.0"),
                           ("ttldtor-config", "1.0.4")])
+        # A new major version of the SDK is added by hand, with the C/C++ API that needs it.
+        newer[repos["dxfeed-graal-native-sdk"]] = "v4.0.0"
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(up.pending(newer.get, root=self.root),
+                             [("dxfeed-graal-cxx-api", "9.2.0"), ("ttldtor-config", "1.0.4")])
+        self.assertIn("dxfeed-graal-native-sdk 4.0.0 is a new major version", stderr.getvalue())
 
     def test_command_line(self):
         for argv in ([], ["ttldtor-bits"], ["--pending", "ttldtor-bits", "1.0.0"], ["--pending", "--tag", "v1"]):

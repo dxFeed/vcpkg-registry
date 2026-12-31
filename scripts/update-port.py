@@ -12,7 +12,8 @@ with new hashes gets a new port-version. Nothing changes when the port already h
 --tag takes the archives of another tag, such as a draft tag of a trial run; a source port then builds that tag.
 
 --pending prints "<port> <version>" for every port whose upstream has a latest release X.Y.Z that versions/ does not
-list and that is not older than the versions of the port.
+list and that is not older than the versions of the port. A new major version of the SDK is not in the list: it is added
+by hand, together with the version of the C/C++ API that needs it.
 """
 
 import argparse
@@ -102,9 +103,12 @@ class GitHubSourcePort:
         return SOURCE_HASH.sub(lambda m: f'{m.group("indent")}SHA512 {hashes["source"]}', text)
 
 
+API_PORT = "dxfeed-graal-cxx-api"
+SDK_PORT = "dxfeed-graal-native-sdk"
+
 PORTS = {
-    "dxfeed-graal-cxx-api": GitHubSourcePort("dxFeed/dxfeed-graal-cxx-api"),
-    "dxfeed-graal-native-sdk": PrebuiltReleasePort("dxFeed/dxfeed-graal-native-sdk", "graal-native-sdk", "SHA256SUMS"),
+    API_PORT: GitHubSourcePort("dxFeed/dxfeed-graal-cxx-api"),
+    SDK_PORT: PrebuiltReleasePort("dxFeed/dxfeed-graal-native-sdk", "graal-native-sdk", "SHA256SUMS"),
     "ttldtor-bits": GitHubSourcePort("ttldtor/bits"),
     "ttldtor-config": GitHubSourcePort("ttldtor/config"),
 }
@@ -197,7 +201,9 @@ def pending(latest=latest_release, root=ROOT):
     """[(port, version)]: the latest upstream releases that the registry does not publish yet.
 
     A release older than a version of the port is not pending: a port can start at a version that is not released yet
-    (a commit in REF) while the latest release is an older one it does not build.
+    (a commit in REF) while the latest release is an older one it does not build. A new major version of the SDK is not
+    pending either: the registry has one version of the SDK for all its ports, and the port of the C/C++ API does not
+    build with another major version than its own.
     """
     result = []
     for port in sorted(PORTS):
@@ -209,6 +215,9 @@ def pending(latest=latest_release, root=ROOT):
         published = published_versions(root, port)
         manifest = json.loads((root / "ports" / port / "vcpkg.json").read_text(encoding="utf-8"))
         known = published | {manifest["version"]}
+        if port == SDK_PORT and version_key(version)[0] > version_key(manifest["version"])[0]:
+            print(f"{port} {version} is a new major version: add it with the {API_PORT} that needs it", file=sys.stderr)
+            continue
         if version not in published and all(version_key(version) >= version_key(v) for v in known):
             result.append((port, version))
     return result
